@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Free Board - Ultimate</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.1/fabric.min.js"></script>
+    <style>
+        :root {
+            --bg-color: #121212;
+            --card-bg: #1e1e1e;
+            --toolbar-bg: #2a2a2a;
+            --btn-bg: #3a3a3a;
+            --btn-hover: #555555;
+            --text-main: #d0d0d0;
+            --text-dim: #888888;
+            --border-color: #333333;
+        }
+
+        body, html {
+            margin: 0; padding: 0;
+            width: 100%; height: 100%;
+            overflow: hidden;
+            background-color: var(--bg-color);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif;
+            display: flex; flex-direction: column;
+            color: var(--text-main);
+        }
+
+        .header-card {
+            background-color: var(--card-bg);
+            margin: 10px; padding: 8px 15px;
+            border-radius: 6px; border: 1px solid var(--border-color);
+            display: flex; justify-content: space-between; align-items: center;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.3); z-index: 100;
+        }
+        .header-card h1 { margin: 0; font-size: 0.9rem; letter-spacing: 1px; color: var(--text-dim); font-weight: 500; }
+
+        .btn {
+            background: var(--btn-bg); color: var(--text-main);
+            border: 1px solid var(--border-color); padding: 6px 12px; border-radius: 4px;
+            cursor: pointer; font-size: 0.8rem; transition: 0.15s;
+        }
+        .btn:hover { background: var(--btn-hover); border-color: #666; }
+
+        #text-toolbar {
+            background-color: var(--toolbar-bg);
+            margin: 0 10px 10px 10px; padding: 10px 15px;
+            border-radius: 6px; border: 1px solid var(--border-color);
+            display: none; gap: 20px; align-items: center; flex-wrap: wrap;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.4); z-index: 99;
+        }
+
+        .tool-group { display: flex; align-items: center; gap: 8px; font-size: 0.75rem; color: var(--text-dim); }
+        
+        /* 勾選框樣式 */
+        input[type="checkbox"] {
+            cursor: pointer; accent-color: #888; width: 14px; height: 14px;
+        }
+
+        select, input[type="number"] {
+            background: #181818; color: var(--text-main); border: 1px solid #444;
+            padding: 4px 6px; border-radius: 3px; font-size: 0.8rem;
+        }
+        
+        input[type="range"] {
+            -webkit-appearance: none; width: 70px; height: 4px; background: #444; border-radius: 2px;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none; width: 12px; height: 12px; background: #888; border-radius: 50%; cursor: pointer;
+        }
+
+        input[type="color"] {
+            border: none; width: 22px; height: 22px; cursor: pointer; background: none; filter: grayscale(0.8);
+        }
+
+        .toggle-btn {
+            background: #333; width: 28px; height: 28px; border-radius: 3px; border: 1px solid #444;
+            color: var(--text-dim); cursor: pointer; font-weight: bold;
+        }
+        .toggle-btn.active { background: #666; color: #fff; }
+
+        #canvas-container { flex-grow: 1; position: relative; width: 100%; height: 100%; }
+
+        /* 說明彈窗 */
+        .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 199; display: none; }
+        #shortcut-modal {
+            position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            background: var(--card-bg); border: 1px solid #555; padding: 20px 30px; border-radius: 8px;
+            z-index: 200; display: none; color: var(--text-main);
+        }
+        .shortcut-list { list-style: none; padding: 0; font-size: 0.85rem; line-height: 2; }
+        .shortcut-key { background: #333; padding: 2px 6px; border-radius: 3px; margin-right: 8px; font-family: monospace; color: #aaa; }
+    </style>
+</head>
+<body>
+
+    <div class="header-card">
+        <h1>FREE BOARD PRO</h1>
+        <div style="display:flex; gap:8px;">
+            <button class="btn" onclick="document.getElementById('fileInput').click()">加入圖片</button>
+            <button class="btn" onclick="addText()">加入文字</button>
+            <button class="btn" onclick="toggleModal(true)">快捷鍵說明</button>
+            <button class="btn" onclick="saveCanvasAsImage()">匯出圖檔</button>
+            <input type="file" id="fileInput" hidden accept="image/*" multiple>
+        </div>
+    </div>
+
+    <div id="text-toolbar">
+        <div class="tool-group">
+            字體
+            <select id="font-family" style="width: 100px;" onchange="updateTextProp('fontFamily', this.value)">
+                <option value="微軟正黑體">微軟正黑體</option>
+            </select>
+            <button class="btn" style="padding: 2px 6px; font-size: 0.7rem;" onclick="loadSystemFonts()">載入系統</button>
+        </div>
+        
+        <div class="tool-group">
+            大小
+            <input type="range" id="size-slider" min="10" max="400" oninput="syncInput('fontSize', this.value)">
+            <input type="number" id="font-size" value="40" style="width:45px" oninput="syncInput('fontSize', this.value)">
+        </div>
+
+        <div class="tool-group">
+            字距
+            <input type="range" id="spacing-slider" min="-50" max="500" step="10" oninput="syncInput('charSpacing', this.value)">
+            <input type="number" id="char-spacing" value="0" style="width:45px" oninput="syncInput('charSpacing', this.value)">
+        </div>
+
+        <div class="tool-group" style="background: rgba(255,255,255,0.03); padding: 5px 10px; border-radius: 4px;">
+            <input type="checkbox" id="stroke-enable" onchange="toggleFeature('stroke', this.checked)"> 
+            外框
+            <input type="range" id="stroke-slider" min="0" max="50" oninput="syncInput('strokeWidth', this.value)">
+            <input type="color" id="stroke-color" oninput="updateTextProp('stroke', this.value)">
+        </div>
+
+        <div class="tool-group" style="background: rgba(255,255,255,0.03); padding: 5px 10px; border-radius: 4px;">
+            <input type="checkbox" id="bg-enable" onchange="toggleFeature('bg', this.checked)"> 
+            襯底
+            <input type="color" id="text-bg" oninput="updateTextProp('textBackgroundColor', this.value)">
+        </div>
+
+        <div class="tool-group">
+            顏色 <input type="color" id="text-color" oninput="updateTextProp('fill', this.value)">
+        </div>
+
+        <div class="tool-group" style="border-left: 1px solid #444; padding-left: 15px;">
+            <button class="toggle-btn" id="btn-bold" onclick="toggleStyle('bold')">B</button>
+            <button class="toggle-btn" id="btn-italic" onclick="toggleStyle('italic')">I</button>
+            <button class="toggle-btn" id="btn-underline" onclick="toggleStyle('underline')">U</button>
+        </div>
+    </div>
+
+    <div id="canvas-container">
+        <canvas id="c"></canvas>
+    </div>
+
+    <div class="modal-overlay" id="overlay" onclick="toggleModal(false)"></div>
+    <div id="shortcut-modal">
+        <h3>⌨️ 快捷鍵指南</h3>
+        <ul class="shortcut-list">
+            <li><span class="shortcut-key">右鍵拖曳</span> 平移畫布</li>
+            <li><span class="shortcut-key">滾輪</span> 縮放視圖 / 物件</li>
+            <li><span class="shortcut-key">Ctrl+V</span> 貼上圖片</li>
+            <li><span class="shortcut-key">Del</span> 刪除物件</li>
+            <li><span class="shortcut-key">Ctrl+Z</span> 復原</li>
+        </ul>
+        <button class="btn" style="width:100%; margin-top:10px" onclick="toggleModal(false)">關閉</button>
+    </div>
+
+    <script>
+        const canvas = new fabric.Canvas('c', {
+            width: window.innerWidth,
+            height: window.innerHeight - 60,
+            backgroundColor: '#121212',
+            stopContextMenu: true,
+            preserveObjectStacking: true
+        });
+
+        // 智能 Padding 調整 (確保背景包住外框)
+        function adjustPadding(obj) {
+            if (!obj || !obj.type.includes('text')) return;
+            const hasBg = obj.textBackgroundColor && obj.textBackgroundColor !== 'transparent';
+            const strokeW = obj.strokeWidth || 0;
+            const newPadding = hasBg ? strokeW / 2 : 0;
+            obj.set({ padding: newPadding }).setCoords();
+        }
+
+        // --- 功能切換 (勾選框專用) ---
+        function toggleFeature(type, enabled) {
+            const obj = canvas.getActiveObject();
+            if (!obj || !obj.type.includes('text')) return;
+
+            if (type === 'stroke') {
+                const width = enabled ? parseInt(document.getElementById('stroke-slider').value) || 2 : 0;
+                obj.set('strokeWidth', width);
+            } else if (type === 'bg') {
+                const color = enabled ? document.getElementById('text-bg').value : 'transparent';
+                obj.set('textBackgroundColor', color);
+            }
+            
+            adjustPadding(obj);
+            canvas.requestRenderAll();
+            saveState();
+        }
+
+        function addText() {
+            const center = canvas.getVpCenter();
+            const text = new fabric.IText('New Text', {
+                left: center.x, top: center.y, fontFamily: '微軟正黑體',
+                fill: '#ffffff', fontSize: 60, paintFirst: 'stroke', strokeUniform: true,
+                strokeWidth: 0, textBackgroundColor: 'transparent', originX: 'center', originY: 'center'
+            });
+            canvas.add(text);
+            canvas.setActiveObject(text);
+            saveState();
+        }
+
+        function syncInput(prop, value) {
+            const val = parseInt(value);
+            updateTextProp(prop, val);
+            
+            if (prop === 'fontSize') document.getElementById('font-size').value = val;
+            if (prop === 'charSpacing') document.getElementById('char-spacing').value = val;
+            if (prop === 'strokeWidth') {
+                document.getElementById('stroke-slider').value = val;
+                // 如果手動調整寬度大於0，自動勾選「外框」
+                document.getElementById('stroke-enable').checked = (val > 0);
+            }
+        }
+
+        function updateTextProp(prop, value) {
+            const obj = canvas.getActiveObject();
+            if (obj && obj.type.includes('text')) {
+                obj.set(prop, value);
+                if (prop === 'strokeWidth' || prop === 'textBackgroundColor') adjustPadding(obj);
+                canvas.requestRenderAll();
+                saveState();
+            }
+        }
+
+        function toggleStyle(style) {
+            const obj = canvas.getActiveObject();
+            if (!obj) return;
+            if (style === 'bold') obj.set('fontWeight', obj.fontWeight === 'bold' ? 'normal' : 'bold');
+            if (style === 'italic') obj.set('fontStyle', obj.fontStyle === 'italic' ? 'normal' : 'italic');
+            if (style === 'underline') obj.set('underline', !obj.underline);
+            canvas.requestRenderAll();
+            handleSelection(obj);
+            saveState();
+        }
+
+        function handleSelection(obj) {
+            const toolbar = document.getElementById('text-toolbar');
+            if (obj && obj.type.includes('text')) {
+                toolbar.style.display = 'flex';
+                
+                // 同步勾選框狀態
+                document.getElementById('stroke-enable').checked = (obj.strokeWidth > 0);
+                document.getElementById('bg-enable').checked = (obj.textBackgroundColor && obj.textBackgroundColor !== 'transparent');
+                
+                // 同步其它 UI
+                document.getElementById('font-family').value = obj.fontFamily;
+                document.getElementById('font-size').value = Math.round(obj.fontSize);
+                document.getElementById('size-slider').value = Math.round(obj.fontSize);
+                document.getElementById('stroke-slider').value = obj.strokeWidth;
+                document.getElementById('text-color').value = obj.fill;
+                document.getElementById('text-bg').value = (obj.textBackgroundColor === 'transparent') ? '#000000' : obj.textBackgroundColor;
+                document.getElementById('stroke-color').value = obj.stroke || '#000000';
+                
+                document.getElementById('btn-bold').classList.toggle('active', obj.fontWeight === 'bold');
+                document.getElementById('btn-italic').classList.toggle('active', obj.fontStyle === 'italic');
+                document.getElementById('btn-underline').classList.toggle('active', obj.underline);
+                adjustPadding(obj);
+            } else {
+                toolbar.style.display = 'none';
+            }
+        }
+
+        // --- 基礎系統 (縮放、平移、復原) ---
+        canvas.on('mouse:wheel', function(opt) {
+            const delta = opt.e.deltaY;
+            const target = canvas.findTarget(opt.e);
+            if (target && canvas.getActiveObject() === target) {
+                let zoom = target.scaleX * (0.999 ** delta);
+                target.scale(Math.min(Math.max(zoom, 0.05), 20)).setCoords();
+            } else {
+                let zoom = canvas.getZoom() * (0.999 ** delta);
+                canvas.zoomToPoint({ x: opt.e.offsetX, y: opt.e.offsetY }, Math.min(Math.max(zoom, 0.05), 20));
+            }
+            canvas.requestRenderAll();
+            opt.e.preventDefault(); opt.e.stopPropagation();
+        });
+
+        let isDragging = false, lastX, lastY;
+        canvas.on('mouse:down', function(opt) {
+            if (opt.e.which === 3 || opt.e.altKey) {
+                isDragging = true; canvas.selection = false;
+                lastX = opt.e.clientX; lastY = opt.e.clientY;
+            }
+        });
+        canvas.on('mouse:move', function(opt) {
+            if (isDragging) {
+                const vpt = canvas.viewportTransform;
+                vpt[4] += opt.e.clientX - lastX; vpt[5] += opt.e.clientY - lastY;
+                canvas.requestRenderAll();
+                lastX = opt.e.clientX; lastY = opt.e.clientY;
+            }
+        });
+        canvas.on('mouse:up', () => { isDragging = false; canvas.selection = true; });
+
+        canvas.on('selection:created', e => handleSelection(e.selected[0]));
+        canvas.on('selection:updated', e => handleSelection(e.selected[0]));
+        canvas.on('selection:cleared', () => handleSelection(null));
+
+        let history = []; let isRestoring = false;
+        function saveState() {
+            if (isRestoring) return;
+            if (history.length > 30) history.shift();
+            history.push(JSON.stringify(canvas.toObject(['fontFamily', 'textBackgroundColor', 'stroke', 'strokeWidth', 'underline', 'paintFirst', 'padding'])));
+        }
+        function undo() {
+            if (history.length <= 1) return;
+            isRestoring = true; history.pop();
+            canvas.loadFromJSON(history[history.length - 1], () => { canvas.renderAll(); isRestoring = false; handleSelection(canvas.getActiveObject()); });
+        }
+
+        window.addEventListener('keydown', e => {
+            if (e.ctrlKey && e.key === 'z') undo();
+            if ((e.key === 'Delete' || e.key === 'Backspace') && !canvas.getActiveObject()?.isEditing) {
+                canvas.remove(...canvas.getActiveObjects()); canvas.discardActiveObject().renderAll();
+            }
+        });
+
+        window.addEventListener('paste', e => {
+            const item = [...e.clipboardData.items].find(i => i.kind === 'file' && i.type.includes('image'));
+            if (item) {
+                const reader = new FileReader();
+                reader.onload = f => fabric.Image.fromURL(f.target.result, img => {
+                    const center = canvas.getVpCenter();
+                    canvas.add(img.set({left:center.x, top:center.y, originX:'center', originY:'center'})).setActiveObject(img);
+                    saveState();
+                });
+                reader.readAsDataURL(item.getAsFile());
+            }
+        });
+
+        async function loadSystemFonts() {
+            if (!window.queryLocalFonts) return alert('需在 HTTPS 環境下執行');
+            const fonts = await window.queryLocalFonts();
+            document.getElementById('font-family').innerHTML = [...new Set(fonts.map(f => f.family))].sort().map(f => `<option value="${f}">${f}</option>`).join('');
+        }
+
+        function saveCanvasAsImage() {
+            canvas.discardActiveObject().renderAll();
+            const link = document.createElement('a');
+            link.download = `PureRef-${Date.now()}.png`;
+            link.href = canvas.toDataURL({ format: 'png', quality: 1.0, multiplier: 2 });
+            link.click();
+        }
+
+        function toggleModal(s) { document.getElementById('shortcut-modal').style.display = s?'block':'none'; document.getElementById('overlay').style.display = s?'block':'none'; }
+        window.addEventListener('resize', () => { canvas.setWidth(window.innerWidth); canvas.setHeight(window.innerHeight-60); });
+        saveState();
+    </script>
+</body>
+</html>
